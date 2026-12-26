@@ -24,6 +24,7 @@ export function createApp(config, overrides = {}) {
   const progress = new Map();
   const runs = new Map();
   let nudge = null;
+  let closed = false;
 
   const broadcast = (event, data) => { for (const res of clients) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
   const ranked = () => rankNow(db.openTasks(), todayISO(), db.settings().capacity_min);
@@ -64,14 +65,14 @@ export function createApp(config, overrides = {}) {
   function runStep(id, feedback) {
     const token = Symbol();
     runs.set(id, token);
-    const current = () => runs.get(id) === token && db.get(id)?.step_status === 'working';
+    const current = () => !closed && runs.get(id) === token && db.get(id)?.step_status === 'working';
     db.update(id, { step_status: 'working', step_error: null });
     const task = db.get(id);
     Promise.resolve()
       .then(() => brain.prepare({ task, today: todayISO(), feedback, onProgress: (p) => { if (current()) { progress.set(id, p); changed(); } } }))
       .then((step) => { if (current()) db.update(id, { step_status: 'ready', step }); })
       .catch((e) => { if (current()) db.update(id, { step_status: 'failed', step_error: e.message }); })
-      .finally(() => { if (runs.get(id) === token) { runs.delete(id); progress.delete(id); } changed(); });
+      .finally(() => { if (closed) return; if (runs.get(id) === token) { runs.delete(id); progress.delete(id); } changed(); });
   }
 
   function mustGet(id, statuses) {
@@ -87,8 +88,7 @@ export function createApp(config, overrides = {}) {
     // Count tasks proposed earlier in the same ramble too, so they don't all land on one day.
     const pending = db.list().filter((t) => t.status === 'proposed' && t.id !== id && t.due && t.id < id);
     const p = proposeDate({ task, existing: [...db.openTasks(id), ...pending], today, capacity: db.settings().capacity_min });
-    db.update(id, { due: p.due, reason: p.reason });
-    return p.conflict;
+    db.update(id, { due: p.due, reason: p.conflict ? `${p.reason} ${p.conflict.message}` : p.reason });
   }
 
   const routes = {
@@ -202,6 +202,9 @@ export function createApp(config, overrides = {}) {
         if (!item.step) throw new HttpError(409, 'There is nothing to reject yet.');
         const why = String(feedback || '').trim().slice(0, 1000);
         if (why) runStep(item.id, why); else db.update(item.id, { step_status: 'rejected' });
+      } else if (action === 'restore') {
+        if (item.step_status !== 'rejected') throw new HttpError(409, 'There is nothing to bring back.');
+        db.update(item.id, { step_status: 'ready' });
       } else if (action === 'approve' || action === 'edit') {
         if (!item.step || !['ready', 'approved', 'rejected'].includes(item.step_status)) throw new HttpError(409, 'There is nothing to save yet.');
         db.update(item.id, { step: mergeStep(item.step, step), step_status: action === 'approve' ? 'approved' : item.step_status });
@@ -288,7 +291,7 @@ export function createApp(config, overrides = {}) {
   timer.unref();
   return {
     server, db, watcher, brain,
-    close: () => new Promise((r) => { clearInterval(timer); for (const c of clients) c.end(); server.close(() => { db.close(); r(); }); server.closeAllConnections(); }),
+    close: () => new Promise((r) => { closed = true; clearInterval(timer); for (const c of clients) c.end(); server.close(() => { db.close(); r(); }); server.closeAllConnections(); }),
   };
 }
 

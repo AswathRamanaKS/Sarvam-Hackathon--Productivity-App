@@ -44,7 +44,7 @@ export function mockExtract(text, today) {
       const wd = DAYS.findIndex((d) => low.includes(d));
       const now = new Date(`${today}T12:00:00`).getDay();
       const due = /tomorrow|நாளை/.test(low) ? addDays(today, 1) : /\btoday\b/.test(low) ? today : wd >= 0 ? addDays(today, (wd - now + 7) % 7 || 7) : null;
-      const title = p.replace(/^\S*நாளை\S*\s*/, '').replace(/^(i need to|i have to|i should|need to|maybe|an idea,?)\s+/i, '').replace(/\s+(by|before|on)\s+\w+$/i, '');
+      const title = p.replace(/^\S*நாளை\S*\s*/, '').replace(/^(tomorrow|today),?\s+|\s+(tomorrow|today)$/gi, '').replace(/^(i need to|i have to|i should|need to|maybe|an idea,?)\s+/i, '').replace(/\s+(by|before|on)\s+\w+$/i, '');
       return { kind: /\bidea\b/.test(low) ? 'idea' : 'task', title: title[0].toUpperCase() + title.slice(1), details: '', quote: p, due_date: due, effort_minutes: 60 };
     }),
   }, today);

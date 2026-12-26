@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Half Done</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="#now"><img src="/icon.svg" alt="" width="28" height="28">Half Done</a>
+  <nav aria-label="Screens">
+    <a href="#now">What now?</a>
+    <a href="#add">Add</a>
+    <a href="#list">All tasks</a>
+    <a href="#settings">Settings</a>
+  </nav>
+</header>
+<p id="mock" class="notice" hidden><b>Mock mode.</b> There is no Sarvam key, so speech, sorting and prepared work are samples. Add SARVAM_API_KEY to the .env file and restart.</p>
+<div id="nudge" class="nudge" role="alert" hidden></div>
+<p id="toast" class="toast" role="status" hidden></p>
+<main id="main" tabindex="-1"><p class="empty">Loading…</p></main>
+<dialog id="conflict"></dialog>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
