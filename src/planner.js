@@ -1,14 +1,24 @@
 // Deadline logic. No model calls here: the numbers must be right every time.
 import { addDays, daysBetween, hours, isISODate, pretty } from './dates.js';
+import { NEUTRAL, capacityFor, dayName, isAvoided } from './habits.js';
 
 const HORIZON = 120;
 
 const dueOrToday = (t, today) => (t.due < today ? today : t.due);
 
+/** Minutes available from today to `date`. `capacity` is minutes a day, or a function of the date for learned habits. */
+export function minutesUntil(date, today, capacity) {
+  const n = daysBetween(today, date) + 1;
+  if (typeof capacity !== 'function') return capacity * n;
+  let have = 0;
+  for (let i = 0; i < n; i++) have += capacity(addDays(today, i));
+  return have;
+}
+
 /** Minutes of work due on or before `date`, against the minutes available until then. */
 export function loadUntil(tasks, date, today, capacity) {
   const need = tasks.reduce((s, t) => s + (dueOrToday(t, today) <= date ? t.effort_min : 0), 0);
-  return { need, have: capacity * (daysBetween(today, date) + 1) };
+  return { need, have: minutesUntil(date, today, capacity) };
 }
 
 /** The first date by which the work due no longer fits, ignoring overload that was already there. */
@@ -23,9 +33,10 @@ export function findOverload(existing, candidate, today, capacity) {
 }
 
 /** Earliest date that fits without pushing any existing task past its own deadline. */
-export function earliestFit(existing, effort, today, capacity, from = today) {
+export function earliestFit(existing, effort, today, capacity, from = today, skip = () => false) {
   for (let i = 0; i < HORIZON; i++) {
     const due = addDays(from, i);
+    if (skip(due)) continue;
     if (!findOverload(existing, { due, effort_min: effort }, today, capacity)) return due;
   }
   return addDays(from, HORIZON);
@@ -63,21 +74,39 @@ export function checkDate({ task, date, existing, today, capacity }) {
   };
 }
 
-/** Propose a date and say why, in one or two sentences. */
-export function proposeDate({ task, existing, today, capacity }) {
+/**
+ * Propose a date and say why, in one or two sentences.
+ * `habits` (from habits.js) adds the person's usual breathing room and keeps days they avoid clear.
+ * A date they said out loud is always kept. `capacity` here is plain minutes a day; the habits are applied inside,
+ * so the reason can say what changed compared with the plain rule.
+ */
+export function proposeDate({ task, existing, today, capacity: base, habits = NEUTRAL }) {
+  const capacity = capacityFor(base, habits);
   const eff = hours(task.effort_min);
+  const scaled = task.est_min && task.est_min !== task.effort_min && habits.effortFactor !== 1
+    ? ` That's your usual ×${habits.effortFactor} on the first guess of ${hours(task.est_min)}.` : '';
   if (task.stated_due && isISODate(task.stated_due) && task.stated_due >= today) {
     const conflict = checkDate({ task, date: task.stated_due, existing, today, capacity });
-    return { due: task.stated_due, reason: `You said ${pretty(task.stated_due, today)}. It looks like about ${eff} of work.`, conflict };
+    return { due: task.stated_due, reason: `You said ${pretty(task.stated_due, today)}. It looks like about ${eff} of work.${scaled}`, conflict };
   }
-  const due = earliestFit(existing, task.effort_min, today, capacity);
-  const before = existing.filter((t) => dueOrToday(t, today) <= due);
+  const skip = (d) => isAvoided(habits, d);
+  const first = earliestFit(existing, task.effort_min, today, base);
+  const fits = earliestFit(existing, task.effort_min, today, capacity, today, skip);
+  const due = habits.shiftDays ? earliestFit(existing, task.effort_min, today, capacity, addDays(fits, habits.shiftDays), skip) : fits;
+  const before = existing.filter((t) => dueOrToday(t, today) <= first);
   const beforeMin = before.reduce((s, t) => s + t.effort_min, 0);
   let reason = `About ${eff} of work, and `;
   reason += before.length
-    ? `${before.length} other task${before.length > 1 ? 's' : ''} (${hours(beforeMin)}) due by then. This is the first day it fits.`
+    ? `${before.length} other task${before.length > 1 ? 's' : ''} (${hours(beforeMin)}) due by then.`
     : 'nothing else is due before it.';
-  return { due, reason, conflict: null };
+  if (due === first) reason += before.length ? ' This is the first day it fits.' : '';
+  else {
+    const why = [];
+    if (fits !== first) why.push(`you usually keep ${dayName(first)}s clear`);
+    if (habits.shiftDays && due !== fits) why.push(`you usually give yourself ${habits.shiftDays} more day${habits.shiftDays > 1 ? 's' : ''}`);
+    reason += ` It would fit ${pretty(first, today)}, but ${why.join(' and ')}.`;
+  }
+  return { due, reason: reason + scaled, conflict: null, learned: due !== first || !!scaled };
 }
 
 /** Order for "What now?": overdue first, then least slack, then a prepared step, then smaller work. */

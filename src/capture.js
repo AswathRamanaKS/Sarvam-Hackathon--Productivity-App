@@ -1,32 +1,6 @@
 // Turns a ramble into separate tasks and ideas, and checks the model's JSON before using it.
 import { addDays, isISODate } from './dates.js';
 
-const nullable = (type) => ({ type: [type, 'null'] });
-
-export const ITEMS_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['items'],
-  properties: {
-    items: {
-      type: 'array',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['kind', 'title', 'details', 'quote', 'due_date', 'effort_minutes'],
-        properties: {
-          kind: { type: 'string', enum: ['task', 'idea'] },
-          title: { type: 'string' },
-          details: { type: 'string' },
-          quote: { type: 'string' },
-          due_date: nullable('string'),
-          effort_minutes: { type: 'integer' },
-        },
-      },
-    },
-  },
-};
-
 export function buildMessages(text, today, openTitles) {
   const name = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'long' });
   // Models are unreliable at calendar arithmetic, so give them the calendar.
@@ -45,7 +19,10 @@ Rules:
 - due_date: YYYY-MM-DD only if they said when it is due. Otherwise null. Never guess one.
 - effort_minutes: realistic total working time for one person, between 5 and 2400.
 - Leave out filler, and leave out anything already on their list.
-- If there is nothing to record, return an empty list.
+- Return an empty list only if there is truly no task or idea in what they said.
+
+Reply with JSON only, no other text, in this shape:
+{"items":[{"kind":"task","title":"...","details":"...","quote":"...","due_date":"YYYY-MM-DD or null","effort_minutes":30}]}
 
 Today is ${today}. Calendar:
 ${calendar}
@@ -95,7 +72,9 @@ export async function extractItems({ text, today, openTitles, chat }) {
   const messages = buildMessages(text, today, openTitles);
   let lastError;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const reply = await chat({ messages, schema: ITEMS_SCHEMA });
+    // No strict schema here: with one, Sarvam 105B skips reasoning and often returns an empty list.
+    // parseItems checks the reply instead. Reasoning can use several thousand tokens, hence the higher cap.
+    const reply = await chat({ messages, max_tokens: 12000 });
     try {
       return parseItems(reply.content, today);
     } catch (e) {

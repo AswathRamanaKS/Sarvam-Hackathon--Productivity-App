@@ -9,6 +9,7 @@ import { createSearch } from './search.js';
 import { createActivity, createWatcher, nudgeText } from './activity.js';
 import { checkDate, proposeDate, rankNow } from './planner.js';
 import { isISODate, todayISO } from './dates.js';
+import { NEUTRAL, capacityFor, learn } from './habits.js';
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
 
@@ -28,6 +29,8 @@ export function createApp(config, overrides = {}) {
 
   const broadcast = (event, data) => { for (const res of clients) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
   const ranked = () => rankNow(db.openTasks(), todayISO(), db.settings().capacity_min);
+  const habits = () => (db.settings().learning ? learn(db.events()) : NEUTRAL);
+  const capacity = (h = habits()) => capacityFor(db.settings().capacity_min, h);
   const nudgeTask = () => { const id = db.settings().focus_id; const f = id && db.get(id); return f?.status === 'open' ? f : ranked()[0]; };
 
   const sendNudge = (task, text) => {
@@ -55,6 +58,7 @@ export function createApp(config, overrides = {}) {
       mock: brain.mock,
       search: search.name,
       settings: db.settings(),
+      habits: habits(),
       tracker: watcher.status(),
       items: db.list().map((i) => ({ ...i, progress: progress.get(i.id) || null })),
       now: ranked().map((t) => t.id),
@@ -87,7 +91,8 @@ export function createApp(config, overrides = {}) {
     const today = todayISO();
     // Count tasks proposed earlier in the same ramble too, so they don't all land on one day.
     const pending = db.list().filter((t) => t.status === 'proposed' && t.id !== id && t.due && t.id < id);
-    const p = proposeDate({ task, existing: [...db.openTasks(id), ...pending], today, capacity: db.settings().capacity_min });
+    const h = habits();
+    const p = proposeDate({ task, existing: [...db.openTasks(id), ...pending], today, capacity: db.settings().capacity_min, habits: h });
     db.update(id, { due: p.due, reason: p.conflict ? `${p.reason} ${p.conflict.message}` : p.reason });
   }
 
@@ -110,9 +115,12 @@ export function createApp(config, overrides = {}) {
       if (text.length > 12_000) throw new HttpError(400, 'That is too long for one go. Split it in two.');
       const known = db.list().filter((i) => i.status !== 'done').map((i) => i.title);
       const items = await brain.extract({ text, today: todayISO(), openTitles: known });
+      const { effortFactor } = habits();
       const added = [];
       for (const it of items) {
-        const row = db.add({ ...it, status: it.kind === 'idea' ? 'idea' : 'proposed' });
+        // Keep the model's guess, and use the person's usual correction of it.
+        const effort_min = Math.min(2400, Math.max(5, Math.round(it.effort_min * effortFactor)));
+        const row = db.add({ ...it, est_min: it.effort_min, effort_min, status: it.kind === 'idea' ? 'idea' : 'proposed' });
         if (it.kind === 'task') propose(row.id);
         added.push(row.id);
       }
@@ -131,13 +139,15 @@ export function createApp(config, overrides = {}) {
       if (!Array.isArray(moves) || moves.some((m) => !isISODate(m?.to) || m.to < today)) throw new HttpError(400, 'Pick a valid date for the task you are moving.');
       const moved = new Map(moves.map((m) => [mustGet(m.id, ['open']).id, m.to]));
       const existing = db.openTasks(item.id).map((t) => ({ ...t, due: moved.get(t.id) || t.due }));
-      const conflict = force ? null : checkDate({ task: item, date, existing, today, capacity: db.settings().capacity_min });
+      const conflict = force ? null : checkDate({ task: item, date, existing, today, capacity: capacity() });
       if (conflict) throw new HttpError(409, conflict.message, { conflict });
       for (const [id, to] of moved) {
         const t = db.get(id);
         db.update(id, { due: to, postponed: t.postponed + (to > t.due ? 1 : 0), reason: `Moved to make room for "${item.title}".` });
       }
       const accepting = item.status === 'proposed';
+      if (accepting) db.log(item.id, 'accept', { proposed: item.due, chosen: date });
+      else if (date > item.due) db.log(item.id, 'postpone', { from: item.due, to: date });
       const patch = { due: date, status: 'open' };
       if (date !== item.due) patch.reason = 'You picked this date.';
       if (!accepting && date > item.due) patch.postponed = item.postponed + 1;
@@ -159,6 +169,7 @@ export function createApp(config, overrides = {}) {
         const n = Math.round(Number(b.effort_min));
         if (!(n >= 5 && n <= 2400)) throw new HttpError(400, 'Effort must be between 5 minutes and 40 hours.');
         patch.effort_min = n;
+        if (n !== item.effort_min) db.log(item.id, 'effort', { model: item.est_min || item.effort_min, to: n });
       }
       db.update(item.id, patch);
       if (item.status === 'proposed' && patch.effort_min) propose(item.id);
@@ -173,12 +184,16 @@ export function createApp(config, overrides = {}) {
     },
     'POST /api/items/:id/done'(ctx) {
       const item = mustGet(ctx.id, ['open']);
-      db.update(item.id, { status: 'done', done_at: new Date().toISOString() });
+      const now = new Date();
+      db.update(item.id, { status: 'done', done_at: now.toISOString() });
+      db.log(item.id, 'done', { date: todayISO(), hour: now.getHours(), due: item.due });
       if (db.settings().focus_id === item.id) db.set('focus_id', null);
       return changed();
     },
     'POST /api/items/:id/reopen'(ctx) {
-      db.update(mustGet(ctx.id, ['done']).id, { status: 'open', done_at: null });
+      const item = mustGet(ctx.id, ['done']);
+      db.update(item.id, { status: 'open', done_at: null });
+      db.unlog(item.id, 'done');
       return changed();
     },
     'POST /api/items/:id/drop'(ctx) {
@@ -218,6 +233,11 @@ export function createApp(config, overrides = {}) {
       if (b.capacity_min !== undefined) db.set('capacity_min', int(b.capacity_min, 15, 960, 'Minutes a day'));
       if (b.drift_minutes !== undefined) db.set('drift_minutes', int(b.drift_minutes, 1, 60, 'Drift minutes'));
       if (b.tracking !== undefined) { db.set('tracking', !!b.tracking); await watcher.tick(); }
+      if (b.learning !== undefined) db.set('learning', !!b.learning);
+      return changed();
+    },
+    'POST /api/habits/forget'() {
+      db.forgetEvents();
       return changed();
     },
 

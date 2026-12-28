@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 
-const DEFAULTS = { capacity_min: 120, tracking: false, drift_minutes: 5, focus_id: null };
+const DEFAULTS = { capacity_min: 120, tracking: false, drift_minutes: 5, focus_id: null, learning: true };
 
 export function openDb(file) {
   if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true });
@@ -30,12 +30,22 @@ export function openDb(file) {
     );
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS verdicts (title TEXT NOT NULL, task TEXT NOT NULL, useful INTEGER NOT NULL, PRIMARY KEY (title, task));
+    -- What the person did, for learning their habits. See habits.js.
+    CREATE TABLE IF NOT EXISTS events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      item_id INTEGER,
+      type TEXT NOT NULL,
+      data TEXT NOT NULL DEFAULT '{}',
+      at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
+  // Older databases: the model's first effort guess, kept so corrections are measured against it.
+  if (!db.prepare('PRAGMA table_info(items)').all().some((c) => c.name === 'est_min')) db.exec('ALTER TABLE items ADD COLUMN est_min INTEGER');
   // A step that was running when the app closed will never finish.
   db.exec(`UPDATE items SET step_status='failed', step_error='The app closed while this was being prepared.' WHERE step_status='working'`);
 
   const hydrate = (r) => r && { ...r, step: r.step ? JSON.parse(r.step) : null };
-  const COLS = ['kind', 'title', 'details', 'quote', 'effort_min', 'stated_due', 'due', 'reason', 'status', 'postponed', 'step_status', 'step', 'step_error', 'done_at'];
+  const COLS = ['kind', 'title', 'details', 'quote', 'effort_min', 'est_min', 'stated_due', 'due', 'reason', 'status', 'postponed', 'step_status', 'step', 'step_error', 'done_at'];
 
   return {
     add(item) {
@@ -65,6 +75,10 @@ export function openDb(file) {
     },
     verdict: (title, task) => db.prepare('SELECT useful FROM verdicts WHERE title=? AND task=?').get(title, task)?.useful,
     saveVerdict: (title, task, useful) => db.prepare('INSERT OR REPLACE INTO verdicts VALUES (?,?,?)').run(title, task, useful ? 1 : 0),
+    log: (item_id, type, data = {}) => db.prepare('INSERT INTO events (item_id, type, data) VALUES (?,?,?)').run(item_id ?? null, type, JSON.stringify(data)),
+    unlog: (item_id, type) => db.prepare('DELETE FROM events WHERE id = (SELECT MAX(id) FROM events WHERE item_id=? AND type=?)').run(item_id, type),
+    events: () => db.prepare('SELECT * FROM events ORDER BY id').all().map((r) => ({ ...r, data: JSON.parse(r.data) })),
+    forgetEvents: () => db.exec('DELETE FROM events'),
     close: () => db.close(),
   };
 }

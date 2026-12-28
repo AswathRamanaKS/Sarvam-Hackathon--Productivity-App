@@ -60,6 +60,7 @@ Tasks are stored in `data/half-done.db` on this laptop. Your recordings and task
 | File | What it does |
 | --- | --- |
 | `src/planner.js` | Deadline proposals, push back, "What now?" order |
+| `src/habits.js` | Learns from edits and habits: effort corrections, extra days, weekdays kept clear, best time of day |
 | `src/capture.js` | Prompt and checks for sorting a ramble |
 | `src/agent.js` | First step agent and its fact checks |
 | `src/activity.js` | Drift detection and nudge wording |
