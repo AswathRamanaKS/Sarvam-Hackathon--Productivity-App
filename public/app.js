@@ -74,6 +74,7 @@ function workPanel(t) {
       <button data-do="edit" data-id="${t.id}">Edit</button><button data-do="reject" data-id="${t.id}">Reject</button></div>` : ''}`;
   return `<section class="work">
     <div class="stack" style="gap:6px"><h2>${esc(s.headline)}</h2>${s.summary ? `<p>${esc(s.summary)}</p>` : ''}</div>
+    ${s.search_error ? `<p role="status"><b>${esc(s.search_error)}</b> This was prepared without live results.</p>` : ''}
     ${d && !edit ? `<div class="stack" style="gap:6px"><p class="small soft">${d.channel === 'email' ? 'Email' : 'WhatsApp message'}${d.to_name ? ` to ${esc(d.to_name)}` : ''}${d.to_address ? ` (${esc(d.to_address)})` : ''}${d.subject ? `: ${esc(d.subject)}` : ''}</p><div class="bubble">${esc(d.body)}</div>${gaps ? '<p class="small">Fill in the parts in [brackets] before sending.</p>' : ''}</div>` : ''}
     ${d ? actions : ''}
     ${s.findings.length ? `<ul class="find">${s.findings.map((f) => `<li>${esc(f.text)}<br><a href="${safeUrl(f.url)}" target="_blank" rel="noopener noreferrer">${esc(f.source || f.url)}</a></li>`).join('')}</ul>` : ''}
@@ -84,7 +85,7 @@ function workPanel(t) {
       <div class="row"><button class="main">Save</button><button type="button" data-do="cancel-edit">Cancel</button></div></form>` : ''}
     ${s.steps.length && !edit ? `<ol class="steps">${s.steps.map((x, i) => `<li><label><input type="checkbox" id="s-${t.id}-${i}" data-tick="${i}" data-id="${t.id}"${x.done ? ' checked' : ''}><span>${esc(x.text)}</span><span class="t">${x.minutes} min</span></label></li>`).join('')}</ol>` : ''}
     ${d ? '' : actions}
-    ${s.mock ? '<p class="small">Sample from mock mode</p>' : s.searches?.length ? `<p class="small">Searched ${s.search_provider === 'wikipedia' ? 'Wikipedia' : 'the web'} for: ${esc(s.searches.join('; '))}</p>` : ''}
+    ${s.mock ? '<p class="small">Sample from mock mode</p>' : s.searches?.length && !s.search_error ? `<p class="small">Searched ${s.search_provider === 'wikipedia' ? 'Wikipedia' : 'the web'} for: ${esc(s.searches.join('; '))}</p>` : ''}
   </section>`;
 }
 

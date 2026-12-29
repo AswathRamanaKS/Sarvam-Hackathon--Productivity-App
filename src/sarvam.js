@@ -25,9 +25,11 @@ export function createSarvam({ sarvamKey, sarvamUrl, ttsSpeaker, ttsLanguage }, 
       });
     } catch (e) {
       if (e.code === 'daily_limit') throw e;
+      console.error(`Sarvam call failed: ${path} ${e.cause?.code || e.name}`); // never the message, it can quote the key
       throw new SarvamError(e.name === 'TimeoutError' ? 'Sarvam took too long to answer.' : 'Could not reach Sarvam. Check the internet connection.', 0);
     }
     if (res.ok) return res.json();
+    console.error(`Sarvam call failed: ${path} ${res.status}`);
     if ([429, 502, 503].includes(res.status) && retries > 0) {
       await new Promise((r) => setTimeout(r, 1500 * (3 - retries)));
       return call(path, init, retries - 1);

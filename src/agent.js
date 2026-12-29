@@ -158,6 +158,7 @@ export async function prepareFirstStep({ task, today, feedback, about = '', chat
     },
   ];
   let fallback = null;
+  let searchError = '';
   let force = false;
   let cuts = 0;
   for (let turn = 0; turn < MAX_TURNS; turn++) {
@@ -205,7 +206,7 @@ export async function prepareFirstStep({ task, today, feedback, about = '', chat
           return { id: known.id, title: r.title, url: r.url, text };
         });
         reply({ results: shown });
-      } catch (e) { reply({ error: e.message }); }
+      } catch (e) { searchError = e.message; reply({ error: e.message }); }
     } else if (call.function.name === 'save_first_step') {
       const { step, problems } = checkStep(args, { results, taskText });
       const usable = step.draft || step.findings.length || step.steps.length;
@@ -217,5 +218,5 @@ export async function prepareFirstStep({ task, today, feedback, about = '', chat
     } else reply({ error: 'Unknown tool.' });
   }
   if (!fallback) throw new Error('I could not prepare a reliable first step for this one. Try again, or add a detail to the task.');
-  return { ...fallback, searches, search_provider: search.name };
+  return { ...fallback, searches, search_provider: search.name, search_error: results.length ? '' : searchError };
 }

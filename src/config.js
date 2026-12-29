@@ -8,6 +8,9 @@ export const isHosted = (env) => (env.HOSTED ? env.HOSTED === '1' : !!(env.RAILW
 
 const limit = (v, fallback) => (/^\d+$/.test(v ?? '') ? Number(v) : fallback);
 
+// Keys are often pasted with quotes, spaces or a line break around them.
+const secret = (v) => (v || '').trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();
+
 export function loadConfig(env = process.env) {
   const hosted = isHosted(env);
   return {
@@ -19,9 +22,9 @@ export function loadConfig(env = process.env) {
     port: Number(env.PORT) || 4100,
     dbPath: env.DB_PATH || path.join((hosted && env.RAILWAY_VOLUME_MOUNT_PATH) || path.join(root, 'data'), 'half-done.db'),
     publicDir: path.join(root, 'public'),
-    sarvamKey: (env.SARVAM_API_KEY || '').trim(),
+    sarvamKey: secret(env.SARVAM_API_KEY),
     sarvamUrl: (env.SARVAM_BASE_URL || 'https://api.sarvam.ai').replace(/\/$/, ''),
-    tavilyKey: (env.TAVILY_API_KEY || '').trim(),
+    tavilyKey: secret(env.TAVILY_API_KEY),
     ttsSpeaker: env.TTS_SPEAKER || 'ishita_enhi_companion',
     ttsLanguage: env.TTS_LANGUAGE || 'en-IN',
     awUrl: (env.ACTIVITYWATCH_URL || 'http://localhost:5600').replace(/\/$/, ''),
