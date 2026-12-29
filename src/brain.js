@@ -19,13 +19,13 @@ function live(config, search, fetchFn) {
     async judge(video, task) {
       const reply = await sarvam.chat({
         messages: [
-          { role: 'system', content: 'Decide whether a YouTube video is useful for someone\'s work or study, judging by its title. Useful: tutorials, lectures, talks, documentation, research, or anything clearly related to their task. Not useful: entertainment, vlogs, gossip, music videos, shorts, gaming clips, reactions.' },
+          { role: 'system', content: 'Decide whether a YouTube video is useful for someone\'s work or study, judging by its title. Useful: tutorials, lectures, talks, documentation, research, or anything clearly related to their task. Not useful: entertainment, vlogs, gossip, music videos, songs and jukeboxes, trailers, shorts, gaming clips, reactions. A tutorial is useful even if it is not about the current task. Reply with JSON only: {"useful":true} or {"useful":false}' },
           { role: 'user', content: `Current task: ${task || 'unknown'}\nVideo title: ${video}` },
         ],
-        schema: { type: 'object', additionalProperties: false, required: ['useful'], properties: { useful: { type: 'boolean' } } },
+        // No strict schema: it makes the model skip its reasoning and guess.
         max_tokens: 2000,
       });
-      const { useful } = JSON.parse(reply.content);
+      const { useful } = JSON.parse(reply.content.match(/\{[^{}]*\}/)?.[0]);
       if (typeof useful !== 'boolean') throw new Error('No verdict.');
       return useful;
     },

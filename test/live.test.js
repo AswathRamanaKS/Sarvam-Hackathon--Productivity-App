@@ -7,6 +7,7 @@ import { createApp } from '../src/server.js';
 import { loadConfig } from '../src/config.js';
 import { addDays, todayISO } from '../src/dates.js';
 
+const isJudge = (body) => /YouTube video/.test(body?.messages?.[0].content);
 const listen = (server) => new Promise((r) => server.listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${server.address().port}`)));
 const reply = (message, finish_reason = 'stop') => ({ choices: [{ index: 0, finish_reason, message: { role: 'assistant', ...message } }] });
 
@@ -21,7 +22,7 @@ async function setup(t, { fail } = {}) {
     if (fail) return send(fail, { error: { message: 'secret detail', code: 'x' } });
     if (req.url === '/speech-to-text') return send(200, { transcript: 'நாளைக்கு agencies contact பண்ணணும்', language_code: 'ta-IN' });
     if (req.url === '/text-to-speech') return send(200, { audios: [Buffer.from('RIFFfake').toString('base64')] });
-    if (json.response_format?.json_schema.schema.properties.useful) return send(200, reply({ content: '{"useful":false}' }));
+    if (isJudge(json)) return send(200, reply({ content: '{"useful":false}' }));
     if (!json.tools) {
       return send(200, reply({ content: JSON.stringify({ items: [
         { kind: 'task', title: 'Contact ad agencies', details: '', quote: 'agencies contact', due_date: addDays(todayISO(), 1), effort_minutes: 90 },
@@ -30,7 +31,7 @@ async function setup(t, { fail } = {}) {
     }
     const searched = json.messages.some((m) => m.role === 'tool');
     const [name, args] = searched
-      ? ['save_first_step', { kind: 'draft', headline: 'Your message is ready.', summary: '', findings: [{ text: 'Acme rents hoardings.', url: 'https://acme.example' }], draft: { channel: 'whatsapp', to_name: 'Acme', to_address: '', subject: '', body: 'Hi, what are your rates?' }, steps: [] }]
+      ? ['save_first_step', { kind: 'draft', headline: 'Your message is ready.', summary: '', findings: [{ text: 'Acme rents hoardings.', source: 'S1' }], draft: { channel: 'whatsapp', to_name: 'Acme', to_address: '', subject: '', body: 'Hi, what are your rates?' }, steps: [] }]
       : ['web_search', { query: 'agencies' }];
     send(200, reply({ content: null, tool_calls: [{ id: 'c', type: 'function', function: { name, arguments: JSON.stringify(args) } }] }, 'tool_calls'));
   });
@@ -120,7 +121,7 @@ test('drifting triggers one spoken nudge from ActivityWatch data', async (t) => 
   assert.equal(audio.type, 'audio/wav');
   assert.equal(audio.body.toString(), 'RIFFfake');
   assert.equal(calls.at(-1).json.model, 'bulbul:v4-flash');
-  assert.equal(calls.filter((c) => c.json?.response_format?.json_schema.schema.properties.useful).length, 1, 'a video is judged once');
+  assert.equal(calls.filter((c) => isJudge(c.json)).length, 1, 'a video is judged once');
 });
 
 test('Sarvam errors become plain messages and lose nothing', async (t) => {
