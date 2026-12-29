@@ -16,6 +16,8 @@ Rules:
 - title: plain English, starts with a verb for tasks, at most 10 words. Keep names, places and product names.
 - details: any specifics they gave (who, where, amounts, phone numbers). Empty string if none. Add nothing they did not say.
 - quote: their own words for this item, copied from the ramble.
+- details also keeps limits and urgency they mention, such as "not urgent". Don't put the due date in the title.
+- "Friday" or "this Friday" is the first one coming up. "Next Friday" is the Friday of next week (weeks start on Monday).
 - due_date: YYYY-MM-DD only if they said when it is due. Otherwise null. Never guess one.
 - effort_minutes: realistic total working time for one person, between 5 and 2400.
 - Leave out filler, and leave out anything already on their list.
@@ -51,7 +53,9 @@ export function parseItems(raw, today) {
     if (!['task', 'idea'].includes(it.kind)) throw new Error(`${at}.kind must be "task" or "idea".`);
     if (typeof it.title !== 'string' || !it.title.trim()) throw new Error(`${at}.title is empty.`);
     if (it.due_date != null && !isISODate(it.due_date)) throw new Error(`${at}.due_date is not a real YYYY-MM-DD date.`);
-    const title = it.title.trim().slice(0, 140);
+    let title = it.title.trim().slice(0, 140);
+    // The date has its own field, and would go stale in the name.
+    if (it.due_date) title = title.replace(/\s+(?:by|before|on)\s+(?:next\s+|this\s+)?(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|tomorrow|today)\.?$|\s+(?:tomorrow|today)\.?$/i, '') || title;
     if (seen.has(title.toLowerCase())) return;
     seen.add(title.toLowerCase());
     const effort = Number(it.effort_minutes);
