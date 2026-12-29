@@ -20,6 +20,12 @@ test('drops past dates, clamps effort, removes repeats', () => {
   assert.equal(out[0].effort_min, 2400);
 });
 
+test('takes the date out of the name, but only when it has its own field', () => {
+  const name = (o) => parseItems({ items: [item(o)] }, today)[0].title;
+  assert.equal(name({ title: 'Finish level by Thursday', due_date: '2026-12-31' }), 'Finish level');
+  assert.equal(name({ title: 'Plan for Friday' }), 'Plan for Friday');
+});
+
 test('accepts JSON in a code fence and an empty list', () => {
   assert.deepEqual(parseItems('```json\n{"items":[]}\n```', today), []);
 });

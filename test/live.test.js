@@ -7,6 +7,7 @@ import { createApp } from '../src/server.js';
 import { loadConfig } from '../src/config.js';
 import { addDays, todayISO } from '../src/dates.js';
 
+const isJudge = (body) => /YouTube video/.test(body?.messages?.[0].content);
 const listen = (server) => new Promise((r) => server.listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${server.address().port}`)));
 const reply = (message, finish_reason = 'stop') => ({ choices: [{ index: 0, finish_reason, message: { role: 'assistant', ...message } }] });
 
@@ -21,8 +22,8 @@ async function setup(t, { fail } = {}) {
     if (fail) return send(fail, { error: { message: 'secret detail', code: 'x' } });
     if (req.url === '/speech-to-text') return send(200, { transcript: 'நாளைக்கு agencies contact பண்ணணும்', language_code: 'ta-IN' });
     if (req.url === '/text-to-speech') return send(200, { audios: [Buffer.from('RIFFfake').toString('base64')] });
-    if (json.response_format?.json_schema.schema.properties.useful) return send(200, reply({ content: '{"useful":false}' }));
-    if (json.response_format) {
+    if (isJudge(json)) return send(200, reply({ content: '{"useful":false}' }));
+    if (!json.tools) {
       return send(200, reply({ content: JSON.stringify({ items: [
         { kind: 'task', title: 'Contact ad agencies', details: '', quote: 'agencies contact', due_date: addDays(todayISO(), 1), effort_minutes: 90 },
         { kind: 'task', title: 'Finish thief level', details: '', quote: '', due_date: null, effort_minutes: 200 },
@@ -30,7 +31,7 @@ async function setup(t, { fail } = {}) {
     }
     const searched = json.messages.some((m) => m.role === 'tool');
     const [name, args] = searched
-      ? ['save_first_step', { kind: 'draft', headline: 'Your message is ready.', summary: '', findings: [{ text: 'Acme rents hoardings.', url: 'https://acme.example' }], draft: { channel: 'whatsapp', to_name: 'Acme', to_address: '', subject: '', body: 'Hi, what are your rates?' }, steps: [] }]
+      ? ['save_first_step', { kind: 'draft', headline: 'Your message is ready.', summary: '', findings: [{ text: 'Acme rents hoardings.', source: 'S1' }], draft: { channel: 'whatsapp', to_name: 'Acme', to_address: '', subject: '', body: 'Hi, what are your rates?' }, steps: [] }]
       : ['web_search', { query: 'agencies' }];
     send(200, reply({ content: null, tool_calls: [{ id: 'c', type: 'function', function: { name, arguments: JSON.stringify(args) } }] }, 'tool_calls'));
   });
@@ -65,7 +66,7 @@ test('voice to a prepared first step', async (t) => {
   assert.equal(cap.body.added.length, 3);
   const chat = calls.find((c) => c.path === '/v2/chat/completions').json;
   assert.equal(chat.model, 'sarvam-105b');
-  assert.equal(chat.response_format.json_schema.strict, true);
+  assert.equal(chat.response_format, undefined, 'sorting reasons freely; a strict schema made Sarvam return empty lists');
 
   let s = (await get('/api/state')).body;
   const [agencies, level] = ['Contact ad agencies', 'Finish thief level'].map((n) => s.items.find((i) => i.title === n));
@@ -120,7 +121,7 @@ test('drifting triggers one spoken nudge from ActivityWatch data', async (t) => 
   assert.equal(audio.type, 'audio/wav');
   assert.equal(audio.body.toString(), 'RIFFfake');
   assert.equal(calls.at(-1).json.model, 'bulbul:v4-flash');
-  assert.equal(calls.filter((c) => c.json?.response_format?.json_schema.schema.properties.useful).length, 1, 'a video is judged once');
+  assert.equal(calls.filter((c) => isJudge(c.json)).length, 1, 'a video is judged once');
 });
 
 test('Sarvam errors become plain messages and lose nothing', async (t) => {
@@ -134,4 +135,50 @@ test('Sarvam errors become plain messages and lose nothing', async (t) => {
 test('other websites cannot call the app', async (t) => {
   const { post } = await setup(t);
   assert.equal((await post('/api/capture', { text: 'x' }, { 'content-type': 'application/json', origin: 'https://evil.example' })).status, 403);
+});
+
+test('names and details are edited in place, and effort corrections are learned', async (t) => {
+  const { post, get } = await setup(t);
+  await post('/api/capture', { text: 'x' });
+  let s = (await get('/api/state')).body;
+  const [a, b] = s.items.filter((i) => i.kind === 'task');
+  assert.equal(a.est_min, a.effort_min, 'the model\'s first guess is kept');
+
+  const edited = await post(`/api/items/${a.id}/edit`, { title: '  Call three hoarding agencies ', details: 'Ask about Anna Nagar' });
+  const e = edited.body.items.find((i) => i.id === a.id);
+  assert.equal(e.title, 'Call three hoarding agencies');
+  assert.equal(e.details, 'Ask about Anna Nagar');
+  assert.equal((await post(`/api/items/${a.id}/edit`, { title: '  ' })).status, 400);
+  assert.deepEqual(edited.body.habits.notes, [], 'a name change is not a habit');
+
+  // Two corrections that double the estimate make a habit.
+  await post(`/api/items/${a.id}/edit`, { effort_min: a.effort_min * 2 });
+  s = (await post(`/api/items/${b.id}/edit`, { effort_min: b.effort_min * 2 })).body;
+  assert.equal(s.habits.effortFactor, 2);
+
+  await post('/api/capture', { text: 'x' });
+  s = (await get('/api/state')).body;
+  const fresh = s.items.filter((i) => i.title === 'Contact ad agencies').at(-1);
+  assert.equal(fresh.effort_min, fresh.est_min * 2);
+  assert.match(fresh.reason, /usual ×2/);
+
+  s = (await post('/api/settings', { learning: false })).body;
+  assert.equal(s.habits.effortFactor, 1, 'learning can be turned off');
+  await post('/api/settings', { learning: true });
+  s = (await post('/api/habits/forget', {})).body;
+  assert.equal(s.habits.samples, 0);
+});
+
+test('accepting, postponing and finishing are remembered', async (t) => {
+  const { post, get } = await setup(t);
+  await post('/api/capture', { text: 'x' });
+  const [a] = (await get('/api/state')).body.items.filter((i) => i.kind === 'task');
+  const later = addDays(a.due, 3);
+  await post(`/api/items/${a.id}/schedule`, { due: later, force: true });
+  await post(`/api/items/${a.id}/schedule`, { due: addDays(later, 2), force: true });
+  await post(`/api/items/${a.id}/done`, {});
+  let s = (await get('/api/state')).body;
+  assert.equal(s.habits.samples, 3);
+  s = (await post(`/api/items/${a.id}/reopen`, {})).body;
+  assert.equal(s.habits.samples, 2, 'putting a task back takes back its "done"');
 });

@@ -88,6 +88,14 @@ label > * { font-size: 16px; }
 .item > .wide { grid-column: 1 / -1; }
 .tag { font-size: 13px; font-weight: 600; padding: 2px 9px; border-radius: 6px; background: var(--field); white-space: nowrap; }
 .tag.y { background: var(--yellow); color: var(--on-yellow); }
+.head { display: flex; gap: 6px; align-items: flex-start; }
+.editable { cursor: text; border-radius: 6px; }
+.editable:hover { background: var(--field); box-shadow: 0 0 0 4px var(--field); }
+.icon { min-height: 32px; min-width: 32px; padding: 0; border-color: transparent; color: var(--soft); flex: none; opacity: .7; }
+.head:hover .icon, .icon:focus-visible { opacity: 1; }
+.inline-edit input { width: 100%; font-weight: 650; }
+.sr > :first-child { margin: 0; }
+.learned { margin: 0; padding-inline-start: 20px; display: grid; gap: 6px; }
 .push { background: var(--badbg); border-radius: 12px; padding: 14px 16px; }
 .empty { color: var(--soft); max-width: 52ch; }
 details summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; }

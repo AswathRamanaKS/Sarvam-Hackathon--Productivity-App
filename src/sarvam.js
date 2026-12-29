@@ -1,8 +1,9 @@
 // Thin client for the Sarvam APIs. Request shapes follow docs.sarvam.ai (checked 26 Dec 2026).
 
 export class SarvamError extends Error {
-  constructor(message, status) {
+  constructor(message, status, code) {
     super(message);
+    this.code = code;
     this.status = status;
   }
 }
@@ -58,7 +59,7 @@ export function createSarvam({ sarvamKey, sarvamUrl, ttsSpeaker, ttsLanguage }, 
       });
       const choice = out.choices?.[0];
       if (!choice) throw new SarvamError('Sarvam returned an empty answer.', 200);
-      if (choice.finish_reason === 'length') throw new SarvamError('The answer was cut off. Try a shorter input.', 200);
+      if (choice.finish_reason === 'length') throw new SarvamError('The answer was cut off. Try again, or use a shorter input.', 200, 'length');
       return choice.message;
     },
 
