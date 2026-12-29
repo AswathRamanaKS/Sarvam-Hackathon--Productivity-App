@@ -42,9 +42,9 @@ The tests use a stand-in for Sarvam, so they need no key and cost nothing.
 ## How it works
 
 1. **Capture.** The browser records in clips under 30 seconds, cut at pauses. Saaras v4 (codemix mode) transcribes them. Sarvam 105B sorts the text into tasks and ideas as JSON, which is checked before use.
-2. **Dates.** Plain code, not the model, finds the first day the work fits, given your minutes per day. If a date lands on full days, it asks what should move.
+2. **Dates.** Plain code, not the model, finds the first day the work fits, given your minutes per day. If a date lands on full days, it asks what should move. It also learns from the dates you change, the estimates you correct and when you finish things, and says so when that shapes a proposal. You can turn this off or clear it in Settings.
 3. **First step.** Sarvam 105B picks the smallest useful start: research, a drafted message, or small steps. You approve, edit or reject it.
-4. **What now?** One task, its deadline and the prepared work.
+4. **What now?** One task, its deadline and the prepared work. Click a task's name to edit its name and details in place.
 5. **Drift.** With [ActivityWatch](https://activitywatch.net) running and the setting on, the app reads the window in front. After 5 minutes of junk, Bulbul v4 Flash speaks up and offers the prepared step.
 
 ### What the agent can't do
