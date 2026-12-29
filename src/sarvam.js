@@ -24,6 +24,7 @@ export function createSarvam({ sarvamKey, sarvamUrl, ttsSpeaker, ttsLanguage }, 
         signal: AbortSignal.timeout(90_000),
       });
     } catch (e) {
+      if (e.code === 'daily_limit') throw e;
       throw new SarvamError(e.name === 'TimeoutError' ? 'Sarvam took too long to answer.' : 'Could not reach Sarvam. Check the internet connection.', 0);
     }
     if (res.ok) return res.json();

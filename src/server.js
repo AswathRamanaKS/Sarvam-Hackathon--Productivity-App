@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -6,6 +7,7 @@ import { loadConfig } from './config.js';
 import { openDb } from './db.js';
 import { createBrain } from './brain.js';
 import { createSearch } from './search.js';
+import { SarvamError } from './sarvam.js';
 import { createActivity, createWatcher, nudgeText } from './activity.js';
 import { checkDate, proposeDate, rankNow } from './planner.js';
 import { isISODate, todayISO } from './dates.js';
@@ -17,14 +19,35 @@ class HttpError extends Error {
   constructor(status, message, extra) { super(message); this.status = status; this.extra = extra; }
 }
 
+// Limits for a public link with no login. Local use keeps the roomier ones.
+const LOCAL = { audio: 10_000_000, text: 12_000, items: Infinity, clients: Infinity };
+const HOSTED = { audio: 3_000_000, text: 4_000, items: 200, clients: 200 };
+
 export function createApp(config, overrides = {}) {
+  const hosted = !!config.hosted;
+  const max = hosted ? HOSTED : LOCAL;
   const db = openDb(config.dbPath);
-  const search = overrides.search || createSearch(config);
-  const brain = overrides.brain || createBrain(config, search);
+
+  // Every paid request goes through here in hosted mode, retries included, so the day's cost has a ceiling.
+  const capped = (service, name, perDay) => (!hosted ? fetch : async (...args) => {
+    if (!db.spend(todayISO(), service, perDay)) {
+      throw Object.assign(new Error(`This demo has used up its ${name} for today. It opens again at midnight, India time.`), { code: 'daily_limit' });
+    }
+    return fetch(...args);
+  });
+  const search = overrides.search || createSearch(config, config.tavilyKey ? capped('tavily', 'web searches', config.tavilyDaily) : fetch);
+  const brain = overrides.brain || createBrain(config, search, capped('sarvam', 'Sarvam calls', config.sarvamDaily));
+
+  // Visitors get messages written for people, never internal errors.
+  const explain = (e) => {
+    const ours = e.constructor === Error || e instanceof HttpError || e instanceof SarvamError;
+    return !hosted || (ours && !/^E[A-Z_]+$/.test(e.code || '')) ? e.message : 'Something went wrong. Try again in a minute.';
+  };
   const clients = new Set();
   const progress = new Map();
   const runs = new Map();
-  let nudge = null;
+  const nudges = new Map(); // the last few, so visitors to a shared link don't replace each other's
+  const spoken = new Map(); // text -> audio
   let closed = false;
 
   const broadcast = (event, data) => { for (const res of clients) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
@@ -34,8 +57,11 @@ export function createApp(config, overrides = {}) {
   const nudgeTask = () => { const id = db.settings().focus_id; const f = id && db.get(id); return f?.status === 'open' ? f : ranked()[0]; };
 
   const sendNudge = (task, text) => {
-    nudge = { id: Date.now(), item_id: task.id, text, mock: brain.mock };
-    broadcast('nudge', nudge);
+    const nudge = { id: randomUUID(), item_id: task.id, text, mock: brain.mock };
+    nudges.set(nudge.id, text);
+    if (nudges.size > 50) nudges.delete(nudges.keys().next().value);
+    if (!hosted) broadcast('nudge', nudge); // on a shared link only the visitor who asked should hear it
+    return nudge;
   };
   const watcher = createWatcher({
     activity: overrides.activity || createActivity(config),
@@ -57,7 +83,8 @@ export function createApp(config, overrides = {}) {
       today: todayISO(),
       mock: brain.mock,
       search: search.name,
-      settings: db.settings(),
+      hosted,
+      settings: hosted ? { ...db.settings(), tracking: false } : db.settings(),
       habits: habits(),
       tracker: watcher.status(),
       items: db.list().map((i) => ({ ...i, progress: progress.get(i.id) || null })),
@@ -75,7 +102,7 @@ export function createApp(config, overrides = {}) {
     Promise.resolve()
       .then(() => brain.prepare({ task, today: todayISO(), feedback, about: db.settings().about, onProgress: (p) => { if (current()) { progress.set(id, p); changed(); } } }))
       .then((step) => { if (current()) db.update(id, { step_status: 'ready', step }); })
-      .catch((e) => { if (current()) db.update(id, { step_status: 'failed', step_error: e.message }); })
+      .catch((e) => { if (current()) db.update(id, { step_status: 'failed', step_error: explain(e) }); })
       .finally(() => { if (closed) return; if (runs.get(id) === token) { runs.delete(id); progress.delete(id); } changed(); });
   }
 
@@ -104,7 +131,7 @@ export function createApp(config, overrides = {}) {
       if (!type.startsWith('audio/')) throw new HttpError(415, 'Send an audio clip.');
       const lang = ctx.url.searchParams.get('language') || 'unknown';
       if (!['unknown', 'ta-IN', 'en-IN', 'hi-IN'].includes(lang)) throw new HttpError(400, 'Unknown language.');
-      const audio = await ctx.body(10_000_000);
+      const audio = await ctx.body(max.audio);
       if (audio.length < 500) return { text: '', mock: brain.mock };
       return { text: await brain.transcribe(audio, type, lang), mock: brain.mock };
     },
@@ -112,7 +139,8 @@ export function createApp(config, overrides = {}) {
     async 'POST /api/capture'(ctx) {
       const { text } = await ctx.json();
       if (typeof text !== 'string' || !text.trim()) throw new HttpError(400, 'Say or type something first.');
-      if (text.length > 12_000) throw new HttpError(400, 'That is too long for one go. Split it in two.');
+      if (db.list().length >= max.items) throw new HttpError(409, 'The shared list is full. Remove a few tasks first.');
+      if (text.length > max.text) throw new HttpError(400, 'That is too long for one go. Split it in two.');
       const known = db.list().filter((i) => i.status !== 'done').map((i) => i.title);
       const items = await brain.extract({ text, today: todayISO(), openTitles: known });
       const { effortFactor } = habits();
@@ -232,6 +260,7 @@ export function createApp(config, overrides = {}) {
       const int = (v, lo, hi, what) => { const n = Math.round(Number(v)); if (!(n >= lo && n <= hi)) throw new HttpError(400, `${what} must be between ${lo} and ${hi}.`); return n; };
       if (b.capacity_min !== undefined) db.set('capacity_min', int(b.capacity_min, 15, 960, 'Minutes a day'));
       if (b.drift_minutes !== undefined) db.set('drift_minutes', int(b.drift_minutes, 1, 60, 'Drift minutes'));
+      if (b.tracking && hosted) throw new HttpError(409, 'Drift tracking only works when the app runs on your own laptop.');
       if (b.tracking !== undefined) { db.set('tracking', !!b.tracking); await watcher.tick(); }
       if (b.about !== undefined) db.set('about', String(b.about).trim().slice(0, 500));
       if (b.learning !== undefined) db.set('learning', !!b.learning);
@@ -245,14 +274,16 @@ export function createApp(config, overrides = {}) {
     'POST /api/nudge/test'() {
       const task = nudgeTask();
       if (!task) throw new HttpError(409, 'Add a task first, so there is something to nudge you about.');
-      sendNudge(task, nudgeText(task));
-      return { ok: true };
+      return { ok: true, nudge: hosted ? sendNudge(task, nudgeText(task)) : void sendNudge(task, nudgeText(task)) };
     },
     async 'GET /api/nudge/audio'(ctx) {
-      if (!nudge || String(nudge.id) !== ctx.url.searchParams.get('id')) throw new HttpError(404, 'That nudge has gone.');
-      nudge.audio ||= await brain.speak(nudge.text);
-      if (!nudge.audio) throw new HttpError(404, 'No audio in mock mode.');
-      ctx.res.writeHead(200, { 'content-type': 'audio/wav', 'cache-control': 'no-store' }).end(nudge.audio);
+      const text = nudges.get(ctx.url.searchParams.get('id'));
+      if (!text) throw new HttpError(404, 'That nudge has gone.');
+      const audio = spoken.get(text) || await brain.speak(text);
+      if (!audio) throw new HttpError(404, 'No audio in mock mode.');
+      spoken.set(text, audio);
+      if (spoken.size > 20) spoken.delete(spoken.keys().next().value);
+      ctx.res.writeHead(200, { 'content-type': 'audio/wav', 'cache-control': 'no-store' }).end(audio);
     },
   };
 
@@ -269,11 +300,21 @@ export function createApp(config, overrides = {}) {
     try {
       const url = new URL(req.url, 'http://localhost');
       // Local only: other sites open in the browser must not be able to read or change tasks.
+      // Hosted, any address of ours will do, but the page making the request must be our own.
       const local = /^(localhost|127\.0\.0\.1)(:\d+)?$/;
-      if (!local.test(req.headers.host || '')) throw new HttpError(403, 'Local use only.');
-      if (req.headers.origin && !local.test(req.headers.origin.replace(/^https?:\/\//, ''))) throw new HttpError(403, 'Local use only.');
+      const host = req.headers.host || '';
+      const from = req.headers.origin?.replace(/^https?:\/\//, '');
+      if (hosted) {
+        if (url.pathname === '/healthz') { send(200, { ok: true }); return; }
+        const foreign = (from && from !== host) || (url.pathname.startsWith('/api/') && req.headers['sec-fetch-site'] === 'cross-site');
+        if (foreign) throw new HttpError(403, 'Open the app itself to use it.');
+      } else {
+        if (!local.test(host)) throw new HttpError(403, 'Local use only.');
+        if (from !== undefined && from !== '' && !local.test(from)) throw new HttpError(403, 'Local use only.');
+      }
 
       if (url.pathname === '/api/events' && req.method === 'GET') {
+        if (clients.size >= max.clients) throw new HttpError(503, 'Too many visitors right now. Try again in a minute.');
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
         res.write(`event: state\ndata: ${JSON.stringify(state())}\n\n`);
         clients.add(res);
@@ -304,11 +345,14 @@ export function createApp(config, overrides = {}) {
       if (res.headersSent) return res.end();
       const known = e instanceof HttpError;
       if (!known) console.error(e.message);
-      send(known ? e.status : 502, { error: e.message, ...e.extra });
+      send(known ? e.status : e.code === 'daily_limit' ? 429 : 502, { error: explain(e), ...e.extra });
     }
   });
 
-  const timer = setInterval(() => watcher.tick().catch((e) => console.error('Tracker:', e.message)), config.tickMs || 30_000);
+  // ActivityWatch runs on the person's laptop, so a hosted copy never looks for it. It only keeps open pages connected.
+  const timer = hosted
+    ? setInterval(() => { for (const c of clients) c.write(': still here\n\n'); }, 25_000)
+    : setInterval(() => watcher.tick().catch((e) => console.error('Tracker:', e.message)), config.tickMs || 30_000);
   timer.unref();
   return {
     server, db, watcher, brain,
@@ -334,10 +378,16 @@ export function mergeStep(old, edit) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const config = loadConfig();
+  // Servers run on UTC. "Today" and "tomorrow" should be the visitor's.
+  if (config.hosted) process.env.TZ ||= 'Asia/Kolkata';
   const app = createApp(config);
   app.server.on('error', (e) => { console.error(e.code === 'EADDRINUSE' ? `Port ${config.port} is in use. Set PORT in .env to another number.` : e.message); process.exit(1); });
-  app.server.listen(config.port, '127.0.0.1', () => {
-    console.log(`Half Done is running at http://localhost:${config.port}`);
+  if (config.hosted) for (const s of ['SIGTERM', 'SIGINT']) process.once(s, () => app.close().then(() => process.exit(0)));
+  app.server.listen(config.port, config.hosted ? '0.0.0.0' : '127.0.0.1', () => {
+    console.log(config.hosted
+      ? `Half Done is running in hosted mode on port ${config.port}. Daily limits: ${config.sarvamDaily} Sarvam calls, ${config.tavilyDaily} web searches.`
+      : `Half Done is running at http://localhost:${config.port}`);
+    if (config.hosted && !config.volume && !process.env.DB_PATH) console.log('No volume attached: tasks will be lost on the next deploy.');
     if (app.brain.mock) console.log('MOCK MODE: no SARVAM_API_KEY in .env, so speech, sorting and agent work are samples.');
     if (!config.tavilyKey) console.log('No TAVILY_API_KEY: the agent can only search Wikipedia.');
   });

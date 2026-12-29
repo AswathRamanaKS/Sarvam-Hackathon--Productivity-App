@@ -30,6 +30,7 @@ export function openDb(file) {
     );
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS verdicts (title TEXT NOT NULL, task TEXT NOT NULL, useful INTEGER NOT NULL, PRIMARY KEY (title, task));
+    CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, service TEXT NOT NULL, calls INTEGER NOT NULL, PRIMARY KEY (day, service));
     -- What the person did, for learning their habits. See habits.js.
     CREATE TABLE IF NOT EXISTS events (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -79,6 +80,11 @@ export function openDb(file) {
     unlog: (item_id, type) => db.prepare('DELETE FROM events WHERE id = (SELECT MAX(id) FROM events WHERE item_id=? AND type=?)').run(item_id, type),
     events: () => db.prepare('SELECT * FROM events ORDER BY id').all().map((r) => ({ ...r, data: JSON.parse(r.data) })),
     forgetEvents: () => db.exec('DELETE FROM events'),
+    /** Counts one paid call if there is room under the limit. Kept in the database so a restart doesn't reset it. */
+    spend(day, service, max) {
+      if (max < 1) return false;
+      return db.prepare(`INSERT INTO usage VALUES (?,?,1) ON CONFLICT(day, service) DO UPDATE SET calls = calls + 1 WHERE calls < ?`).run(day, service, max).changes > 0;
+    },
     close: () => db.close(),
   };
 }

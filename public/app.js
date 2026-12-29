@@ -161,12 +161,14 @@ const screens = {
     return `<div class="stack" style="max-width:640px;gap:36px"><h1>Settings</h1>
       <section class="stack"><h2>About you</h2><label>Your city, your work, and what you're building. The agent uses this to search nearby and write for you.<textarea id="about" rows="3" maxlength="500" placeholder="I live in … I make … My name for messages is …">${esc(g.about)}</textarea></label></section>
       <section class="stack"><h2>Your day</h2><label>Minutes a day you can really give to this list<input type="number" id="capacity" min="15" max="960" step="15" value="${g.capacity_min}" style="width:140px"></label></section>
-      <section class="stack"><h2>Speak up when I drift</h2>
+      ${S.hosted ? `<section class="stack"><h2>Speak up when I drift</h2>
+        <p class="soft">On your own laptop, the app notices when you drift to junk videos and speaks up. This online demo can’t see your laptop, so here you can only hear what it sounds like.</p>
+        <div class="row"><button data-do="test-nudge">Hear a nudge</button></div></section>` : `<section class="stack"><h2>Speak up when I drift</h2>
         <p class="soft">Reads the window in front from ActivityWatch on this laptop. Music in the background doesn’t count. To judge a YouTube video, its title and your current task are sent to Sarvam, and so is the nudge it reads out. Other window titles stay on the laptop.</p>
         <div class="row"><button class="${g.tracking ? '' : 'main'}" data-do="tracking" aria-pressed="${g.tracking}">${g.tracking ? 'Turn off' : 'Turn on'}</button><button data-do="test-nudge">Hear a nudge</button></div>${status}
-        <label>Speak up after this many minutes of drifting<input type="number" id="drift" min="1" max="60" value="${g.drift_minutes}" style="width:140px"></label></section>
+        <label>Speak up after this many minutes of drifting<input type="number" id="drift" min="1" max="60" value="${g.drift_minutes}" style="width:140px"></label></section>`}
       ${learnedSection(g, S.habits)}
-      <section class="stack" style="gap:8px"><h2>Connections</h2><p>Sarvam: ${S.mock ? 'no key, using samples' : 'key found'}</p><p>Agent search: ${S.search === 'tavily' ? 'live web (Tavily)' : 'Wikipedia only. Add TAVILY_API_KEY to .env for live web search.'}</p></section></div>`;
+      <section class="stack" style="gap:8px"><h2>Connections</h2><p>Sarvam: ${S.mock ? 'no key, using samples' : 'key found'}</p><p>Agent search: ${S.search === 'tavily' ? 'live web (Tavily)' : 'Wikipedia only.' + (S.hosted ? '' : ' Add TAVILY_API_KEY to .env for live web search.')}</p></section></div>`;
   },
 };
 
@@ -177,7 +179,7 @@ function learnedSection(g, h) {
       ? `<ul class="learned">${h.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>`
       : `<p class="soft">Nothing yet. Change a proposed date, correct an effort estimate, or finish a few tasks, and the patterns show up here.${h.samples ? ` (${h.samples} thing${h.samples > 1 ? 's' : ''} noticed so far.)` : ''}</p>`;
   return `<section class="stack"><h2>What I’ve learned about you</h2>
-    <p class="soft">From the dates you change, the estimates you correct and when you finish things. It stays on this laptop. A date you say out loud is always kept.</p>
+    <p class="soft">From the dates you change, the estimates you correct and when you finish things. ${S.hosted ? 'On this shared demo, that means everyone’s changes together.' : 'It stays on this laptop.'} A date you say out loud is always kept.</p>
     ${body}
     <div class="row"><button class="${g.learning ? '' : 'main'}" data-do="learning" aria-pressed="${g.learning}">${g.learning ? 'Stop learning' : 'Learn from my habits'}</button>${h.samples ? '<button class="quiet" data-do="forget">Forget what you learned</button>' : ''}</div></section>`;
 }
@@ -193,6 +195,7 @@ function render(force) {
   muted = false;
   const focusId = main.contains(a) ? a.id : '';
   $('#mock').hidden = !S.mock;
+  $('#shared').hidden = !S.hosted;
   for (const l of document.querySelectorAll('nav a')) l.toggleAttribute('aria-current', l.hash.slice(1) === screen());
   main.innerHTML = screens[screen()]();
   if (focusId) document.getElementById(focusId)?.focus();
@@ -256,7 +259,7 @@ const actions = {
     if (on && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
     S = await api('/api/settings', { tracking: on }); render(true);
   },
-  'test-nudge': () => api('/api/nudge/test', {}),
+  async 'test-nudge'() { const { nudge } = await api('/api/nudge/test', {}); if (nudge) onNudge(nudge); },
 
   async mic() {
     addError = '';

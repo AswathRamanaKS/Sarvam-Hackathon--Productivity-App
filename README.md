@@ -6,7 +6,7 @@ Built for the Sarvam Year-End Hackathon, "Stop Procrastinating" track. "Half Don
 
 ## Run it
 
-You need [Node.js](https://nodejs.org) 22.13 or newer. There is nothing to install.
+You need [Node.js](https://nodejs.org) 22, version 22.13 or newer. There is nothing to install.
 
 ```powershell
 npm start
@@ -39,6 +39,27 @@ npm test
 
 The tests use a stand-in for Sarvam, so they need no key and cost nothing.
 
+## Put it online (Railway)
+
+The app switches to hosted mode when it sees Railway's own variables, or with `HOSTED=1`. `railway.json` sets the builder, start command and health check.
+
+1. On [Railway](https://railway.com), create a project from this GitHub repo.
+2. In the service's Variables, add `SARVAM_API_KEY` and `TAVILY_API_KEY`. Never put them in the repo.
+3. Attach a volume to the service with mount path `/data`. Without one, tasks are lost on every deploy.
+4. In Settings, Networking, generate a domain. Railway sets `PORT` itself.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `SARVAM_DAILY_LIMIT` | 150 | Sarvam calls a day, across all visitors |
+| `TAVILY_DAILY_LIMIT` | 60 | Web searches a day, across all visitors |
+| `TZ` | `Asia/Kolkata` | Timezone for "today" and the daily reset |
+
+Hosted mode has no login:
+
+- **Everyone with the link shares one task list** and can read, change or remove anything on it, including "About you". The page says so.
+- The daily limits put a ceiling on cost. One visitor can use up a whole day's calls.
+- Drift tracking needs ActivityWatch on your own laptop, so it is off. "Hear a nudge" still works.
+
 ## How it works
 
 1. **Capture.** The browser records in clips under 30 seconds, cut at pauses. Saaras v4 (codemix mode) transcribes them. Sarvam 105B sorts the text into tasks and ideas as JSON, which is checked before use.
@@ -55,7 +76,7 @@ The tests use a stand-in for Sarvam, so they need no key and cost nothing.
 
 ## Your data
 
-Tasks are stored in `data/half-done.db` on this laptop. Your recordings, task text and what you write under "About you" go to Sarvam, search queries go to Tavily or Wikipedia, and YouTube titles go to Sarvam only while drift tracking is on. The app accepts connections from this laptop only.
+Tasks are stored in `data/half-done.db` on this laptop. Your recordings, task text and what you write under "About you" go to Sarvam, search queries go to Tavily or Wikipedia, and YouTube titles go to Sarvam only while drift tracking is on. The app accepts connections from this laptop only. [Hosted mode](#put-it-online-railway) is different: it is public.
 
 ## Code
 
