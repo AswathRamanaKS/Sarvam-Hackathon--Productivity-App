@@ -73,7 +73,7 @@ export function createApp(config, overrides = {}) {
     db.update(id, { step_status: 'working', step_error: null });
     const task = db.get(id);
     Promise.resolve()
-      .then(() => brain.prepare({ task, today: todayISO(), feedback, onProgress: (p) => { if (current()) { progress.set(id, p); changed(); } } }))
+      .then(() => brain.prepare({ task, today: todayISO(), feedback, about: db.settings().about, onProgress: (p) => { if (current()) { progress.set(id, p); changed(); } } }))
       .then((step) => { if (current()) db.update(id, { step_status: 'ready', step }); })
       .catch((e) => { if (current()) db.update(id, { step_status: 'failed', step_error: e.message }); })
       .finally(() => { if (closed) return; if (runs.get(id) === token) { runs.delete(id); progress.delete(id); } changed(); });
@@ -233,6 +233,7 @@ export function createApp(config, overrides = {}) {
       if (b.capacity_min !== undefined) db.set('capacity_min', int(b.capacity_min, 15, 960, 'Minutes a day'));
       if (b.drift_minutes !== undefined) db.set('drift_minutes', int(b.drift_minutes, 1, 60, 'Drift minutes'));
       if (b.tracking !== undefined) { db.set('tracking', !!b.tracking); await watcher.tick(); }
+      if (b.about !== undefined) db.set('about', String(b.about).trim().slice(0, 500));
       if (b.learning !== undefined) db.set('learning', !!b.learning);
       return changed();
     },

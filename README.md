@@ -29,6 +29,8 @@ Open `.env`, fill in the keys, and restart. Git ignores `.env`.
 
 Without a Tavily key the agent can only search Wikipedia. It can still write messages and break work into steps, but it can't find local businesses or prices.
 
+Tell the app your city and work under Settings, "About you". Without a city the agent can't find local shops.
+
 ### Tests
 
 ```powershell
@@ -53,7 +55,7 @@ The tests use a stand-in for Sarvam, so they need no key and cost nothing.
 
 ## Your data
 
-Tasks are stored in `data/half-done.db` on this laptop. Your recordings and task text go to Sarvam, search queries go to Tavily or Wikipedia, and YouTube titles go to Sarvam only while drift tracking is on. The app accepts connections from this laptop only.
+Tasks are stored in `data/half-done.db` on this laptop. Your recordings, task text and what you write under "About you" go to Sarvam, search queries go to Tavily or Wikipedia, and YouTube titles go to Sarvam only while drift tracking is on. The app accepts connections from this laptop only.
 
 ## Code
 

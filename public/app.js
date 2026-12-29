@@ -65,22 +65,25 @@ function workPanel(t) {
   const link = d && sendLink(d);
   const gaps = d && /\[[^\]]+\]/.test(d.body);
   const edit = editing === t.id;
+  // A message comes first with its buttons; the research behind it follows.
+  const actions = `    ${rejecting === t.id ? `<form class="stack" style="gap:12px" data-form="reject" data-id="${t.id}"><label>What was wrong with it? Leave empty to just drop it.<input name="feedback" id="r-why" placeholder="Make it shorter, and ask about the T. Nagar area"></label><div class="row"><button class="main">Reject</button><button type="button" data-do="cancel-reject">Cancel</button></div></form>` : ''}
+    ${!edit && rejecting !== t.id ? `<div class="row">
+      ${st === 'approved'
+        ? `${d ? `<a class="btn main" href="${esc(link.href)}" target="_blank" rel="noopener noreferrer">${link.label}</a>` : '<b>Approved</b>'}`
+        : `<button class="main" data-do="approve" data-id="${t.id}">Approve</button>`}
+      <button data-do="edit" data-id="${t.id}">Edit</button><button data-do="reject" data-id="${t.id}">Reject</button></div>` : ''}`;
   return `<section class="work">
     <div class="stack" style="gap:6px"><h2>${esc(s.headline)}</h2>${s.summary ? `<p>${esc(s.summary)}</p>` : ''}</div>
-    ${s.findings.length ? `<ul class="find">${s.findings.map((f) => `<li>${esc(f.text)}<br><a href="${safeUrl(f.url)}" target="_blank" rel="noopener noreferrer">${esc(f.source || f.url)}</a></li>`).join('')}</ul>` : ''}
     ${d && !edit ? `<div class="stack" style="gap:6px"><p class="small soft">${d.channel === 'email' ? 'Email' : 'WhatsApp message'}${d.to_name ? ` to ${esc(d.to_name)}` : ''}${d.to_address ? ` (${esc(d.to_address)})` : ''}${d.subject ? `: ${esc(d.subject)}` : ''}</p><div class="bubble">${esc(d.body)}</div>${gaps ? '<p class="small">Fill in the parts in [brackets] before sending.</p>' : ''}</div>` : ''}
+    ${d ? actions : ''}
+    ${s.findings.length ? `<ul class="find">${s.findings.map((f) => `<li>${esc(f.text)}<br><a href="${safeUrl(f.url)}" target="_blank" rel="noopener noreferrer">${esc(f.source || f.url)}</a></li>`).join('')}</ul>` : ''}
     ${edit ? `<form class="stack" style="gap:12px" data-form="step" data-id="${t.id}">
       ${d ? `<div class="row"><label>Send with<select name="channel" id="e-ch"><option value="whatsapp"${d.channel === 'whatsapp' ? ' selected' : ''}>WhatsApp</option><option value="email"${d.channel === 'email' ? ' selected' : ''}>Email</option></select></label><label style="flex:1">Phone or email<input name="to_address" id="e-to" value="${esc(d.to_address)}"></label></div>
       <label>Subject (email only)<input name="subject" id="e-sub" value="${esc(d.subject)}"></label><label>Message<textarea name="body" id="e-body" rows="7">${esc(d.body)}</textarea></label>` : ''}
       ${s.steps.length ? `<label>Steps, one per line<textarea name="steps" id="e-steps" rows="5">${esc(s.steps.map((x) => x.text).join('\n'))}</textarea></label>` : ''}
       <div class="row"><button class="main">Save</button><button type="button" data-do="cancel-edit">Cancel</button></div></form>` : ''}
     ${s.steps.length && !edit ? `<ol class="steps">${s.steps.map((x, i) => `<li><label><input type="checkbox" id="s-${t.id}-${i}" data-tick="${i}" data-id="${t.id}"${x.done ? ' checked' : ''}><span>${esc(x.text)}</span><span class="t">${x.minutes} min</span></label></li>`).join('')}</ol>` : ''}
-    ${rejecting === t.id ? `<form class="stack" style="gap:12px" data-form="reject" data-id="${t.id}"><label>What was wrong with it? Leave empty to just drop it.<input name="feedback" id="r-why" placeholder="Make it shorter, and ask about the T. Nagar area"></label><div class="row"><button class="main">Reject</button><button type="button" data-do="cancel-reject">Cancel</button></div></form>` : ''}
-    ${!edit && rejecting !== t.id ? `<div class="row">
-      ${st === 'approved'
-        ? `${d ? `<a class="btn main" href="${esc(link.href)}" target="_blank" rel="noopener noreferrer">${link.label}</a>` : '<b>Approved</b>'}`
-        : `<button class="main" data-do="approve" data-id="${t.id}">Approve</button>`}
-      <button data-do="edit" data-id="${t.id}">Edit</button><button data-do="reject" data-id="${t.id}">Reject</button></div>` : ''}
+    ${d ? '' : actions}
     ${s.mock ? '<p class="small">Sample from mock mode</p>' : s.searches?.length ? `<p class="small">Searched ${s.search_provider === 'wikipedia' ? 'Wikipedia' : 'the web'} for: ${esc(s.searches.join('; '))}</p>` : ''}
   </section>`;
 }
@@ -114,6 +117,7 @@ const screens = {
         <p class="due${days(t.due) < 0 ? ' late' : ''}">${dueText(t.due)}<span class="soft" style="font-weight:400"> · about ${hrs(t.effort_min)}</span></p>
         ${S.habits?.peak ? `<p class="small soft">You usually get things done in the ${esc(S.habits.peak.name)}, ${esc(S.habits.peak.range)}.</p>` : ''}
         ${t.postponed > 1 ? `<p class="soft">You have moved this ${t.postponed} times.</p>` : ''}
+        ${S.settings.about ? '' : '<p class="small soft"><a href="#settings">Tell the agent your city and work</a> to get local options.</p>'}
         <div class="row foot"><button data-do="done" data-id="${t.id}">Done</button><button data-do="skip" data-id="${t.id}"${S.now.length < 2 ? ' hidden' : ''}>Not now</button></div>
       </section>${workPanel(t)}</div></div>`;
   },
@@ -155,6 +159,7 @@ const screens = {
       ? '<p class="error">ActivityWatch isn’t running. Install it from <a href="https://activitywatch.net" target="_blank" rel="noopener noreferrer">activitywatch.net</a>, start it, and leave this on.</p>'
       : `<p>In front now: <b>${esc(tr.app || 'nothing')}</b>${tr.junk ? ', which looks like drifting' : ''}.</p>`;
     return `<div class="stack" style="max-width:640px;gap:36px"><h1>Settings</h1>
+      <section class="stack"><h2>About you</h2><label>Your city, your work, and what you're building. The agent uses this to search nearby and write for you.<textarea id="about" rows="3" maxlength="500" placeholder="I live in … I make … My name for messages is …">${esc(g.about)}</textarea></label></section>
       <section class="stack"><h2>Your day</h2><label>Minutes a day you can really give to this list<input type="number" id="capacity" min="15" max="960" step="15" value="${g.capacity_min}" style="width:140px"></label></section>
       <section class="stack"><h2>Speak up when I drift</h2>
         <p class="soft">Reads the window in front from ActivityWatch on this laptop. Music in the background doesn’t count. To judge a YouTube video, its title and your current task are sent to Sarvam, and so is the nudge it reads out. Other window titles stay on the laptop.</p>
@@ -295,6 +300,7 @@ main.addEventListener('change', (ev) => {
   const el = ev.target;
   if (el.id === 'language') { language = el.value; localStorage.setItem('language', language); }
   if (el.id === 'capacity') run(async () => { S = await api('/api/settings', { capacity_min: el.value }); toast('Saved.'); });
+  if (el.id === 'about') run(async () => { S = await api('/api/settings', { about: el.value }); toast('Saved.'); });
   if (el.id === 'drift') run(async () => { S = await api('/api/settings', { drift_minutes: el.value }); toast('Saved.'); });
   if (el.dataset.effort) run(async () => { S = await api(`/api/items/${el.dataset.effort}/edit`, { effort_min: el.value }); render(true); });
   if (el.dataset.tick !== undefined) {

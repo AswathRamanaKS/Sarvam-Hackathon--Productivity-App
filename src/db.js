@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 
-const DEFAULTS = { capacity_min: 120, tracking: false, drift_minutes: 5, focus_id: null, learning: true };
+const DEFAULTS = { capacity_min: 120, tracking: false, drift_minutes: 5, focus_id: null, learning: true, about: '' };
 
 export function openDb(file) {
   if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true });
